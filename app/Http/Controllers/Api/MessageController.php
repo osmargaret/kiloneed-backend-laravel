@@ -69,10 +69,14 @@ class MessageController extends Controller
                 ->update(['is_read' => true, 'read_at' => now()]);
         }
 
-        $messages = $conversation->messages()->oldest()->get()->map(function ($m) use ($user) {
-            $m->isMine = ($m->sender_id === $user->id);
-            return $m;
-        });
+        $messages = $conversation->messages()
+            ->reorder('created_at', 'asc')
+            ->orderBy('id', 'asc')
+            ->get()
+            ->map(function ($m) use ($user) {
+                $m->isMine = ($m->sender_id === $user->id);
+                return $m;
+            });
 
         return response()->json([
             'conversation' => $conversation,
