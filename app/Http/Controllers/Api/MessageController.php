@@ -20,18 +20,20 @@ class MessageController extends Controller
             ->with(['users', 'messages' => fn ($q) => $q->latest()->limit(1)])
             ->get();
 
-        $formatted = $conversations->map(function ($c) use ($user) {
+        // Single batch query for unread message senders (eliminates N+1 queries)
+        $unreadSenderIds = Notification::where('user_id', $user->id)
+            ->where('type', 'message')
+            ->where('is_read', false)
+            ->pluck('from_user_id')
+            ->flip();
+
+        $formatted = $conversations->map(function ($c) use ($user, $unreadSenderIds) {
             $otherUser = $c->users->firstWhere('id', '!=', $user->id);
             $lastMessage = $c->messages->first();
 
-            $hasUnread = false;
-            if ($lastMessage && $lastMessage->sender_id !== $user->id) {
-                $hasUnread = Notification::where('user_id', $user->id)
-                    ->where('from_user_id', $lastMessage->sender_id)
-                    ->where('type', 'message')
-                    ->where('is_read', false)
-                    ->exists();
-            }
+            $hasUnread = $lastMessage
+                && $lastMessage->sender_id !== $user->id
+                && isset($unreadSenderIds[$lastMessage->sender_id]);
 
             return [
                 'id' => $c->id,
@@ -52,7 +54,7 @@ class MessageController extends Controller
     {
         $user = $this->resolveUser($request);
 
-        $conversation = Conversation::with(['users', 'messages.sender'])->findOrFail($id);
+        $conversation = Conversation::with('users')->findOrFail($id);
 
         if (!$conversation->users->contains('id', $user->id)) {
             return response()->json(['message' => 'Unauthorized'], 403);
@@ -69,8 +71,10 @@ class MessageController extends Controller
                 ->update(['is_read' => true, 'read_at' => now()]);
         }
 
-        $messages = $conversation->messages()
-            ->reorder('created_at', 'asc')
+        // Single eager-loaded query sorted oldest -> newest so latest reply is at the bottom
+        $messages = Message::with('sender')
+            ->where('conversation_id', $conversation->id)
+            ->orderBy('created_at', 'asc')
             ->orderBy('id', 'asc')
             ->get()
             ->map(function ($m) use ($user) {

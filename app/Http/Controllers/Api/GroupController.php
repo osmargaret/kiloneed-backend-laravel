@@ -20,8 +20,10 @@ class GroupController extends Controller
         $groups = Group::with(['owner', 'members.user'])->withCount('members')->latest()->get();
 
         $processed = $groups->map(function ($g) use ($user) {
-            $g->isMember = $user ? GroupMember::where('group_id', $g->id)->where('user_id', $user->id)->exists() : false;
-            $g->isAdmin = $user ? ($g->owner_id === $user->id || GroupMember::where('group_id', $g->id)->where('user_id', $user->id)->where('role', 'admin')->exists()) : false;
+            // Check membership/admin in memory from already eager-loaded members (eliminates N+1 queries)
+            $userMembership = $user ? $g->members->firstWhere('user_id', $user->id) : null;
+            $g->isMember = $user ? ($g->owner_id === $user->id || $userMembership !== null) : false;
+            $g->isAdmin = $user ? ($g->owner_id === $user->id || ($userMembership && $userMembership->role === 'admin')) : false;
 
             $members = $g->members->map(function ($m) {
                 return [
@@ -63,8 +65,9 @@ class GroupController extends Controller
             ->get();
 
         $processed = $groups->map(function ($g) use ($user) {
+            $userMembership = $g->members->firstWhere('user_id', $user->id);
             $g->isMember = true;
-            $g->isAdmin = $g->owner_id === $user->id || GroupMember::where('group_id', $g->id)->where('user_id', $user->id)->where('role', 'admin')->exists();
+            $g->isAdmin = $g->owner_id === $user->id || ($userMembership && $userMembership->role === 'admin');
             return $g;
         });
 
@@ -177,18 +180,16 @@ class GroupController extends Controller
     public function posts(int $id): JsonResponse
     {
         $group = Group::findOrFail($id);
+        $rolesByUserId = GroupMember::where('group_id', $group->id)->pluck('role', 'user_id');
+
         $posts = GroupPost::with('user')
             ->where('group_id', $group->id)
             ->latest()
             ->get()
-            ->map(function ($p) use ($group) {
-                $memberRole = 'member';
-                if ($p->user_id === $group->owner_id) {
-                    $memberRole = 'admin';
-                } else {
-                    $gm = GroupMember::where('group_id', $group->id)->where('user_id', $p->user_id)->first();
-                    if ($gm) $memberRole = $gm->role;
-                }
+            ->map(function ($p) use ($group, $rolesByUserId) {
+                $memberRole = $p->user_id === $group->owner_id
+                    ? 'admin'
+                    : ($rolesByUserId[$p->user_id] ?? 'member');
                 return [
                     'id' => $p->id,
                     'group_id' => $p->group_id,
