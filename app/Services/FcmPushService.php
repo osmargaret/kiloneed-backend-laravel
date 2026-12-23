@@ -56,10 +56,9 @@ class FcmPushService
                         'android' => [
                             'priority' => 'HIGH',
                             'notification' => [
-                                'channel_id' => 'kiloneed_messages',
-                                'sound' => 'default',
+                                'channel_id' => 'kiloneed_messages_v2',
+                                'sound' => 'kiloneed_drop',
                                 'notification_priority' => 'PRIORITY_MAX',
-                                'default_sound' => true,
                                 'default_vibrate_timings' => true,
                             ],
                         ],
@@ -199,3 +198,4 @@ class FcmPushService
         return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
     }
 }
+
