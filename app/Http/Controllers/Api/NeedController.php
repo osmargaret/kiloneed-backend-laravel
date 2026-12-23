@@ -104,20 +104,45 @@ class NeedController extends Controller
             $need->expiresAt = $need->expires_at ? $need->expires_at->getTimestampMs() : 0;
             $need->isBookmarked = isset($userBookmarks[$need->id]);
             $need->isReposted = isset($userReposts[$need->id]);
-            return $need;
+            $arr = $need->toArray();
+            $arr['feedKey'] = 'need-' . $need->id;
+            return $arr;
         });
 
-        // Radius filtering removed per user specification: now using Country, State, City (CSC)
-        // distanceKm is preserved on each need for information only
+        // Include reposted needs as real timeline entries at their repost timestamp
+        $needsById = $processed->keyBy('id');
+        if ($needsById->isNotEmpty()) {
+            $reposts = Repost::with('user')
+                ->whereIn('need_id', $needsById->keys())
+                ->latest()
+                ->get();
+
+            $repostEntries = $reposts->map(function ($repost) use ($needsById) {
+                $base = $needsById->get($repost->need_id);
+                if (!$base || !$repost->user) {
+                    return null;
+                }
+                $entry = $base;
+                $repostTs = $repost->created_at ? $repost->created_at->getTimestampMs() : Carbon::now()->getTimestampMs();
+                $entry['feedKey'] = 'repost-' . $repost->id . '-need-' . $repost->need_id;
+                $entry['repostedBy'] = $repost->user->name;
+                $entry['repostedById'] = $repost->user_id;
+                $entry['repostedAt'] = $repostTs;
+                $entry['createdAt'] = $repostTs;
+                return $entry;
+            })->filter()->values();
+
+            $processed = $processed->concat($repostEntries);
+        }
 
         // Sorting: default is newest to oldest ("newest up")
         if ($sort === 'oldest') {
-            $processed = $processed->sortBy('created_at')->values();
+            $processed = $processed->sortBy('createdAt')->values();
         } elseif ($sort === 'distance') {
             $processed = $processed->sortBy('distanceKm')->values();
         } else {
             // Default: newest to oldest
-            $processed = $processed->sortByDesc('created_at')->values();
+            $processed = $processed->sortByDesc('createdAt')->values();
         }
 
         $totalCount = $processed->count();
@@ -335,17 +360,33 @@ class NeedController extends Controller
             $need->decrement('reposts_count');
             $reposted = false;
         } else {
-            Repost::create([
+            $repostRecord = Repost::create([
                 'user_id' => $user->id,
                 'need_id' => $id,
             ]);
             $need->increment('reposts_count');
             $reposted = true;
+
+            if ($need->user_id && $need->user_id !== $user->id) {
+                Notification::create([
+                    'user_id' => $need->user_id,
+                    'type' => 'need_post',
+                    'title' => "{$user->name} reposted your need",
+                    'description' => mb_substr($need->text, 0, 80),
+                    'from_user_id' => $user->id,
+                    'need_id' => $need->id,
+                ]);
+            }
         }
+
+        $need->refresh();
 
         return response()->json([
             'reposted' => $reposted,
-            'reposts' => $need->reposts_count,
+            'reposts' => max(0, (int) $need->reposts_count),
+            'repostedBy' => $reposted ? $user->name : null,
+            'repostedById' => $reposted ? $user->id : null,
+            'repostedAt' => $reposted ? Carbon::now()->getTimestampMs() : null,
         ]);
     }
 
