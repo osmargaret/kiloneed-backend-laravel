@@ -65,18 +65,21 @@ class AuthController extends Controller
 
         $token = $user->createToken('auth_token')->plainTextToken;
 
-        $otp = $this->issueAndSendVerificationOtp($user);
+        $otpResult = $this->issueAndSendVerificationOtp($user);
 
-        return response()->json([
-            'message' => "Account created! A 6-digit verification code has been sent to {$email}.",
+        return response()->json(array_filter([
+            'message' => $otpResult['mail_sent']
+                ? "Account created! A 6-digit verification code has been sent to {$email}."
+                : "Account created! Use the 6-digit verification code shown below while email DNS verification completes.",
             'user' => $user,
             'token' => $token,
             'requires_verification' => true,
-            'otp_preview' => $otp,
-        ], 201);
+            'mail_sent' => $otpResult['mail_sent'],
+            'otp_preview' => $otpResult['mail_sent'] ? null : $otpResult['otp'],
+        ], fn ($v) => $v !== null), 201);
     }
 
-    protected function issueAndSendVerificationOtp(User $user): string
+    protected function issueAndSendVerificationOtp(User $user): array
     {
         $email = strtolower(trim($user->email));
         $otp = (string) random_int(100000, 999999);
@@ -94,6 +97,7 @@ class AuthController extends Controller
         ]);
         Cache::forget("kiloneed_verify_attempts_{$email}");
 
+        $mailSent = false;
         try {
             Mail::raw(
                 "Hello {$user->name},\n\n" .
@@ -104,11 +108,12 @@ class AuthController extends Controller
                     $message->to($email)->subject('Verify Your Kiloneed Email Address');
                 }
             );
+            $mailSent = true;
         } catch (\Throwable $e) {
             Log::error('Email verification OTP send failed: ' . $e->getMessage());
         }
 
-        return $otp;
+        return ['otp' => $otp, 'mail_sent' => $mailSent];
     }
 
     public function verifyEmail(Request $request): JsonResponse
@@ -207,12 +212,15 @@ class AuthController extends Controller
             return response()->json(['message' => 'Email is already verified.', 'verified' => true]);
         }
 
-        $otp = $this->issueAndSendVerificationOtp($user);
+        $otpResult = $this->issueAndSendVerificationOtp($user);
 
-        return response()->json([
-            'message' => "A new 6-digit verification code has been sent to {$email}.",
-            'otp_preview' => $otp,
-        ]);
+        return response()->json(array_filter([
+            'message' => $otpResult['mail_sent']
+                ? "A new 6-digit verification code has been sent to {$email}."
+                : "New verification code generated. Use the code shown below while email DNS verification completes.",
+            'mail_sent' => $otpResult['mail_sent'],
+            'otp_preview' => $otpResult['mail_sent'] ? null : $otpResult['otp'],
+        ], fn ($v) => $v !== null));
     }
 
     public function login(Request $request): JsonResponse
