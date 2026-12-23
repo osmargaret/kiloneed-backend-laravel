@@ -170,6 +170,10 @@ class MessageController extends Controller
                 'title' => "New message from {$user->name}",
                 'description' => mb_substr($msgText, 0, 70),
                 'from_user_id' => $user->id,
+                'data' => [
+                    'conversation_id' => (string) $conversation->id,
+                    'route' => '/messages',
+                ],
             ]);
         }
 

@@ -55,6 +55,32 @@ class Notification extends Model
             } catch (\Throwable $e) {
                 \Illuminate\Support\Facades\Log::warning('Notification broadcast failed: ' . $e->getMessage());
             }
+
+            // Deliver OS push notification via Firebase Cloud Messaging (works even when app is closed)
+            try {
+                $extra = is_array($notification->data) ? $notification->data : [];
+                $defaultRoute = match ($notification->type) {
+                    'message' => '/messages',
+                    'connection' => '/connections',
+                    'group' => '/groups',
+                    default => '/notifications',
+                };
+                $title = $notification->title ?: 'Kiloneed';
+                $body = $notification->description ?: ($notification->message ?: ($notification->detail ?: 'You have a new notification'));
+
+                app(\App\Services\FcmPushService::class)->sendToUser(
+                    (int) $notification->user_id,
+                    $title,
+                    mb_substr($body, 0, 140),
+                    array_merge([
+                        'notification_id' => (string) $notification->id,
+                        'type' => (string) $notification->type,
+                        'route' => (string) ($extra['route'] ?? $defaultRoute),
+                    ], $extra)
+                );
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('FCM notification dispatch failed: ' . $e->getMessage());
+            }
         });
     }
 

@@ -98,6 +98,11 @@ class User extends Authenticatable
         return $this->hasMany(Recommendation::class);
     }
 
+    public function deviceTokens(): HasMany
+    {
+        return $this->hasMany(DeviceToken::class);
+    }
+
     public function connections(): HasMany
     {
         return $this->hasMany(Connection::class, 'user_id');
