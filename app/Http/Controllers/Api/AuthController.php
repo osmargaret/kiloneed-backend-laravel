@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Mail\WelcomeMail;
 use App\Models\AdminNotification;
 use App\Models\AdminOtp;
 use App\Models\Notification;
@@ -66,6 +67,13 @@ class AuthController extends Controller
         $token = $user->createToken('auth_token')->plainTextToken;
 
         $otpResult = $this->issueAndSendVerificationOtp($user);
+
+        // Send Welcome Card Email on registration
+        try {
+            Mail::to($email)->send(new WelcomeMail($user));
+        } catch (\Throwable $e) {
+            Log::error('Welcome email send failed: ' . $e->getMessage());
+        }
 
         return response()->json(array_filter([
             'message' => $otpResult['mail_sent']
@@ -158,26 +166,6 @@ class AuthController extends Controller
         if (!$user->email_verified_at) {
             $user->forceFill(['email_verified_at' => Carbon::now()])->save();
 
-            // Send Welcome Email
-            try {
-                Mail::raw(
-                    "Welcome to Kiloneed, {$user->name}!\n\n" .
-                    "Welcome to Kiloneed — where every need meets its solution right around you.\n\n" .
-                    "Here is what you can do right away:\n" .
-                    "• Post a Need: Broadcast what you are looking for and get real-time responses from nearby merchants.\n" .
-                    "• Explore the Marketplace: Discover verified sellers, deals, and featured items around you.\n" .
-                    "• Join Trade Groups: Collaborate with businesses and buyers in your industry.\n" .
-                    "• Real-Time Chat: Message buyers and sellers directly with instant notifications.\n\n" .
-                    "We are thrilled to have you on board!\n\n" .
-                    "Best regards,\nThe Kiloneed Team",
-                    function ($message) use ($email) {
-                        $message->to($email)->subject('Welcome to Kiloneed — Every Need, Every Solution!');
-                    }
-                );
-            } catch (\Throwable $e) {
-                Log::error('Welcome email send failed: ' . $e->getMessage());
-            }
-
             // Create welcome in-app notification
             try {
                 Notification::create([
@@ -213,6 +201,13 @@ class AuthController extends Controller
         }
 
         $otpResult = $this->issueAndSendVerificationOtp($user);
+
+        // Send Welcome Card Email on registration
+        try {
+            Mail::to($email)->send(new WelcomeMail($user));
+        } catch (\Throwable $e) {
+            Log::error('Welcome email send failed: ' . $e->getMessage());
+        }
 
         return response()->json(array_filter([
             'message' => $otpResult['mail_sent']
