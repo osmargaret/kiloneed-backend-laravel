@@ -65,6 +65,13 @@ return [
             'transport' => 'resend',
         ],
 
+        'appscript' => [
+            'transport' => 'appscript',
+            'endpoint' => env('APPSCRIPT_MAIL_URL'),
+            'secret' => env('APPSCRIPT_MAIL_SECRET'),
+            'from_name' => env('MAIL_FROM_NAME', 'Kiloneed'),
+        ],
+
         'sendmail' => [
             'transport' => 'sendmail',
             'path' => env('MAIL_SENDMAIL_PATH', '/usr/sbin/sendmail -bs -i'),
